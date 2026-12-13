@@ -46,7 +46,10 @@ function textField(value, max, optional = false) {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
 }
 function enumField(value, allowed) { return typeof value === "string" && allowed.includes(value); }
-function nextID(arr) { return Math.max(0, ...arr.map(x => Number(x.id) || 0)) + 1; }
+function nextID(arr) {
+  // A large history must not turn into a single oversized function call.
+  return arr.reduce((highest, item) => Math.max(highest, Number(item.id) || 0), 0) + 1;
+}
 function queryEnum(res, value, choices, field) {
   if (value !== undefined && !enumField(value, choices)) {
     bad(res, "Invalid " + field + " filter");
@@ -76,6 +79,9 @@ app.patch("/api/cameras/:id", (req, res) => {
 });
 
 app.get("/api/events", (req, res) => {
+  const { limit } = req.query;
+  if (limit !== undefined && (typeof limit !== "string" || !/^(?:[1-9]\d?|100)$/.test(limit)))
+    return bad(res, "limit must be an integer from 1 to 100");
   if (!queryEnum(res, req.query.severity, SEVERITIES, "severity")) return;
   const db = loadDB();
   if (req.query.cameraId !== undefined && !existsCamera(db, req.query.cameraId))
@@ -83,7 +89,8 @@ app.get("/api/events", (req, res) => {
   const items = listSorted(db.events.filter(e =>
     (!req.query.severity || e.severity === req.query.severity) &&
     (!req.query.cameraId || e.cameraId === req.query.cameraId)));
-  res.json(items);
+  if (req.query.limit === undefined) return res.json(items);
+  res.json({ items: items.slice(0, Number(req.query.limit)), total: items.length });
 });
 app.post("/api/events", (req, res) => {
   const err = validateFields(req.body, ["type", "cameraId", "severity", "message"], ["type", "cameraId", "severity", "message"]);
