@@ -1,6 +1,6 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const state = { cameras: [], events: [], incidents: [] };
+const state = { cameras: [], events: [], eventTotal: 0, incidents: [] };
 const statuses = { new: "Новый", in_progress: "В работе", resolved: "Решён" };
 const priorities = { low: "Низкий", medium: "Средний", high: "Высокий", critical: "Критичный" };
 function el(tag, className, text) { const n = document.createElement(tag); if (className) n.className = className; if (text !== undefined) n.textContent = String(text); return n; }
@@ -54,7 +54,8 @@ function safePreviewUrl(url) {
 }
 function renderEvents() {
   const tbody = $("eventList"); tbody.replaceChildren();
-  for (const event of state.events.slice(0, 18)) {
+  $("eventCount").textContent = "Показано: " + state.events.length + " из " + state.eventTotal;
+  for (const event of state.events) {
     const row = el("tr");
     for (const text of [stamp(event.createdAt), event.cameraId, event.type])
       row.append(el("td", "", text));
@@ -85,7 +86,7 @@ function renderStats() {
   $("kpiCameras").textContent = state.cameras.length;
   $("kpiOnline").textContent = state.cameras.filter(c => c.status === "online").length;
   $("kpiOpen").textContent = state.incidents.filter(i => i.status !== "resolved").length;
-  $("kpiEvents").textContent = state.events.length;
+  $("kpiEvents").textContent = state.eventTotal;
   $("syncTime").textContent = "Обновлено: " + new Date().toLocaleTimeString("ru-RU");
 }
 function syncCameraSelects() {
@@ -97,8 +98,12 @@ function syncCameraSelects() {
 }
 async function refresh() {
   try {
-    const [health, cameras, events, incidents] = await Promise.all([api("/api/health"), api("/api/cameras"), api("/api/events"), api("/api/incidents")]);
-    state.cameras = cameras; state.events = events; state.incidents = incidents;
+    const [health, cameras, events, incidents] = await Promise.all([api("/api/health"), api("/api/cameras"), api("/api/events?limit=18"), api("/api/incidents")]);
+    state.cameras = cameras;
+    // Older servers ignore the limit and return a bare array.
+    state.events = Array.isArray(events) ? events.slice(0, 18) : events.items;
+    state.eventTotal = Array.isArray(events) ? events.length : events.total;
+    state.incidents = incidents;
     $("healthBadge").textContent = "● API ONLINE"; $("healthBadge").className = "live";
     renderStats(); renderCameras(); renderEvents(); renderIncidents(); syncCameraSelects();
   } catch (err) { $("healthBadge").textContent = "● API OFFLINE"; $("healthBadge").className = "live offline"; showNotice("Ошибка связи: " + err.message, true); }
